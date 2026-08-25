@@ -90,5 +90,5 @@ Orchestration uses the public CLI surface (`init`, `config import`, `run`, `acp`
 
 ## Related examples
 
-- [kuibysheff-swebench](https://github.com/gazalievtimur/kuibysheff-swebench)
-- [kuibysheff-1c-live](https://github.com/gazalievtimur/kuibysheff-1c-live)
+- [kuibysheff-swebench](https://github.com/gybson63/kuibysheff-swebench)
+- [kuibysheff-1c-live](https://github.com/gybson63/kuibysheff-1c-live)
