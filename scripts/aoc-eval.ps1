@@ -244,6 +244,35 @@ $failed = 0
 Write-Host "AoC eval run=$runId bank=$BankDir tasks=$($tasks.Count)"
 Write-Host "config=$Config settings=$SettingsDir agent=$Agent home=$HomeRel model=$providerModel"
 
+# Import templates must canonicalize access.run executable paths. Relative
+# paths break when kbshff stages under .import-staging/. Prepare a copy with
+# absolute sandbox python before import; per-run config is rewritten later.
+$preparedSettings = Join-Path $runsRoot "_settings"
+if (Test-Path -LiteralPath $preparedSettings) {
+    Remove-Item -LiteralPath $preparedSettings -Recurse -Force
+}
+Copy-Item -Recurse -Force $SettingsDir $preparedSettings
+$preparedConfig = Join-Path $preparedSettings "agent-config.example.yaml"
+if (-not (Test-Path -LiteralPath $preparedConfig -PathType Leaf)) {
+    $preparedConfig = Join-Path $preparedSettings "agent-config.yaml"
+}
+if (Test-Path -LiteralPath $preparedConfig -PathType Leaf) {
+    $cfgText = Get-Content -LiteralPath $preparedConfig -Raw -Encoding UTF8
+    $cfgText = [regex]::Replace(
+        $cfgText,
+        '(?m)^(\s*executable:\s*).*$',
+        "`$1`"$($pythonExePosix)`""
+    )
+    $cfgText = [regex]::Replace(
+        $cfgText,
+        '(?m)^(\s*runtime_read_roots:\s*).*$',
+        "`$1[`"$($pythonRootPosix)`"]"
+    )
+    $utf8NoBom = New-Object System.Text.UTF8Encoding $false
+    [System.IO.File]::WriteAllText($preparedConfig, $cfgText, $utf8NoBom)
+}
+$SettingsDir = $preparedSettings
+
 function Ensure-AgentProfile {
     param(
         [string]$AgentBin,
@@ -259,8 +288,16 @@ function Ensure-AgentProfile {
     }
     New-Item -ItemType Directory -Force -Path $ProjectRoot | Out-Null
     & $AgentBin init $AgentId --project-root $ProjectRoot --force 2>$null | Out-Null
-    & $AgentBin config --project-root $ProjectRoot --agent $AgentId import --from $TemplateDir --force
-    if ($LASTEXITCODE -ne 0) {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & $AgentBin config --project-root $ProjectRoot --agent $AgentId import --from $TemplateDir --force 2>&1 | Out-Null
+        $importExit = 0
+        if (Test-Path variable:/LASTEXITCODE) { $importExit = [int]$LASTEXITCODE }
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+    if ($importExit -ne 0) {
         throw "Failed to import agent profile $AgentId from $TemplateDir"
     }
 }
@@ -268,8 +305,14 @@ function Ensure-AgentProfile {
 Push-Location $RepoRoot
 try {
     if (-not $AgentBin) {
-        $AgentBin = & (Join-Path $PSScriptRoot "resolve-kbshff.ps1")
-        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($AgentBin)) {
+        $resolveExit = 0
+        try {
+            $AgentBin = & (Join-Path $PSScriptRoot "resolve-kbshff.ps1")
+            if (Test-Path variable:/LASTEXITCODE) { $resolveExit = [int]$LASTEXITCODE }
+        } catch {
+            throw "Failed to resolve kbshff binary: $($_.Exception.Message)"
+        }
+        if ($resolveExit -ne 0 -or [string]::IsNullOrWhiteSpace(($AgentBin | Out-String).Trim())) {
             throw "Failed to resolve kbshff binary"
         }
         $AgentBin = ($AgentBin | Select-Object -Last 1).ToString().Trim()

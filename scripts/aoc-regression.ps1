@@ -88,8 +88,14 @@ if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
     throw "AoC regression requires python on PATH (home.run solutions)."
 }
 
-$resolvedBin = & (Join-Path $PSScriptRoot "resolve-kbshff.ps1") -AgentBin $AgentBin
-if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($resolvedBin)) {
+$resolveExit = 0
+try {
+    $resolvedBin = & (Join-Path $PSScriptRoot "resolve-kbshff.ps1") -AgentBin $AgentBin
+    if (Test-Path variable:/LASTEXITCODE) { $resolveExit = [int]$LASTEXITCODE }
+} catch {
+    throw "Failed to resolve kbshff binary: $($_.Exception.Message)"
+}
+if ($resolveExit -ne 0 -or [string]::IsNullOrWhiteSpace(($resolvedBin | Out-String).Trim())) {
     throw "Failed to resolve kbshff binary"
 }
 $resolvedBin = ($resolvedBin | Select-Object -Last 1).ToString().Trim()
