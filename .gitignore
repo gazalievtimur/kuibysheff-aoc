@@ -1,0 +1,14 @@
+.env
+agent-config.local.yaml
+**/agent-config.aoc.yaml
+aoc-bank/
+aoc-runs/
+aoc-sandbox-runtime/
+aoc-live-project/
+aoc-live/project/
+aoc-live/runs/
+**/__pycache__/
+**/.pytest_cache/
+*.pyc
+.venv/
+venv/
