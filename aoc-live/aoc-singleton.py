@@ -298,6 +298,7 @@ async def _run_locked(
         project_root=project_root,
         agent_id=agent_id,
         template_dir=template_dir,
+        repo_root=repo_root,
     )
 
     paths = prepare_runtime(

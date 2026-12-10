@@ -95,8 +95,12 @@ import_dotenv "${REPO_ROOT}/.env"
 if [[ -z "$IMPORT_FROM" && -z "$SETTINGS_DIR" ]]; then
   IMPORT_FROM="${REPO_ROOT}/profiles/aoc-live"
 fi
-if [[ -z "$CONFIG" && -f "${IMPORT_FROM}/agent-config.example.yaml" ]]; then
-  CONFIG="${IMPORT_FROM}/agent-config.example.yaml"
+if [[ -z "$CONFIG" ]]; then
+  if [[ -f "${REPO_ROOT}/agent-config.local.yaml" ]]; then
+    CONFIG="${REPO_ROOT}/agent-config.local.yaml"
+  elif [[ -f "${IMPORT_FROM}/agent-config.example.yaml" ]]; then
+    CONFIG="${IMPORT_FROM}/agent-config.example.yaml"
+  fi
 fi
 
 if [[ -z "${AOC_SESSION:-}" ]]; then

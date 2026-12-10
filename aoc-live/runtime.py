@@ -8,6 +8,7 @@ import platform
 import re
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
@@ -104,12 +105,65 @@ def resolve_home_abs(project_root: Path, home_rel: str) -> Path:
     return (project_root / ".kuibysheff" / Path(rel)).resolve()
 
 
+def _stage_import_template(template_dir: Path, repo_root: Path) -> Path:
+    """Copy profile template and rewrite python executable to an absolute path.
+
+    Current kbshff config import canonicalizes `access.run.programs[].executable`
+    relative to the staging dir, so a bare `python` PATH name fails on Windows.
+    prepare_runtime later regenerates protected agent-config.yaml anyway.
+    """
+    staged_root = Path(tempfile.mkdtemp(prefix="aoc-live-import-"))
+    staged = staged_root / template_dir.name
+    shutil.copytree(template_dir, staged)
+
+    python_exe, python_root, inherit_env = resolve_python_for_sandbox(repo_root)
+    exe = str(python_exe.resolve()).replace("\\", "/")
+    root = str(python_root.resolve()).replace("\\", "/")
+    inherit_yaml = json.dumps(inherit_env)
+
+    for name in ("agent-config.example.yaml", "agent-config.yaml"):
+        path = staged / name
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        text = re.sub(
+            r'(?m)^(\s*executable:\s*)(?:"[^"]*"|\'[^\']*\'|[^\s#]+)',
+            rf'\1"{exe}"',
+            text,
+            count=1,
+        )
+        if "runtime_read_roots:" in text:
+            text = re.sub(
+                r"(?m)^(\s*runtime_read_roots:\s*)\[[^\]]*\]",
+                rf'\1["{root}"]',
+                text,
+                count=1,
+            )
+        else:
+            text = re.sub(
+                r'(?m)^(\s*executable:\s*"[^"]*"\s*)$',
+                rf'\1\n        runtime_read_roots: ["{root}"]',
+                text,
+                count=1,
+            )
+        text = re.sub(
+            r"(?m)^(\s*inherit_env:\s*)\[[^\]]*\]",
+            rf"\1{inherit_yaml}",
+            text,
+            count=1,
+        )
+        path.write_text(text, encoding="utf-8")
+        break
+    return staged
+
+
 def ensure_agent_profile(
     *,
     agent_bin: Path,
     project_root: Path,
     agent_id: str,
     template_dir: Path,
+    repo_root: Optional[Path] = None,
 ) -> Path:
     """Create/refresh protected profile via `init` + `config import --from`."""
     if not template_dir.is_dir():
@@ -118,6 +172,8 @@ def ensure_agent_profile(
     profile = protected_profile_dir(project_root, agent_id)
     config_path = profile / "agent-config.yaml"
     skills_path = profile / "skills.dsl"
+    root = (repo_root or template_dir.parent.parent).resolve()
+
     if not (config_path.is_file() and skills_path.is_file()):
         init = subprocess.run(
             [
@@ -137,6 +193,10 @@ def ensure_agent_profile(
             raise RuntimeError(
                 f"agent init failed ({init.returncode}): {init.stderr or init.stdout}"
             )
+
+    staged_dir: Optional[Path] = None
+    try:
+        staged_dir = _stage_import_template(template_dir, root)
         imp = subprocess.run(
             [
                 str(agent_bin),
@@ -147,7 +207,7 @@ def ensure_agent_profile(
                 agent_id,
                 "import",
                 "--from",
-                str(template_dir),
+                str(staged_dir),
                 "--force",
             ],
             capture_output=True,
@@ -159,6 +219,9 @@ def ensure_agent_profile(
             raise RuntimeError(
                 f"config import failed ({imp.returncode}): {imp.stderr or imp.stdout}"
             )
+    finally:
+        if staged_dir is not None:
+            shutil.rmtree(staged_dir.parent, ignore_errors=True)
     return profile
 
 

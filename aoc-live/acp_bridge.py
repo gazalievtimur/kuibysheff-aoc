@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
@@ -54,6 +56,58 @@ def _update_kind(update: Any) -> str:
     if kind is None and isinstance(update, dict):
         kind = update.get("sessionUpdate") or update.get("session_update")
     return str(kind or "")
+
+
+_USAGE_FOOTER = re.compile(
+    r"^Usage:\s*\d+\s*tokens(?:;\s*cost:\s*.+)?\s*$",
+    re.IGNORECASE,
+)
+_FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
+
+
+def extract_answer_from_messages(messages: list[str]) -> str:
+    """Pick the agent's puzzle answer from ACP message chunks.
+
+    kbshff may append a billing footer (`Usage: N tokens; cost: unavailable`)
+    after the final JSON turn. Prefer `result` from the last `done: true`
+    object; ignore usage lines.
+    """
+    texts = [m.strip() for m in messages if m and m.strip()]
+    texts = [t for t in texts if not _USAGE_FOOTER.match(t)]
+    if not texts:
+        return ""
+
+    parsed: list[dict[str, Any]] = []
+    for text in texts:
+        obj = _parse_json_object(text)
+        if obj is not None:
+            parsed.append(obj)
+
+    for obj in reversed(parsed):
+        if obj.get("done") is True:
+            result = obj.get("result")
+            if result is None:
+                continue
+            if isinstance(result, str):
+                return result.strip()
+            return str(result).strip()
+
+    return texts[-1]
+
+
+def _parse_json_object(text: str) -> Optional[dict[str, Any]]:
+    stripped = _FENCE.sub("", text).strip()
+    if not stripped.startswith("{"):
+        start = stripped.find("{")
+        end = stripped.rfind("}")
+        if start < 0 or end <= start:
+            return None
+        stripped = stripped[start : end + 1]
+    try:
+        obj = json.loads(stripped)
+    except json.JSONDecodeError:
+        return None
+    return obj if isinstance(obj, dict) else None
 
 
 def _content_text(update: Any) -> Optional[str]:
@@ -152,9 +206,7 @@ class AcpAgentSession:
         )
         stop = getattr(response, "stop_reason", None) or "unknown"
         stop_s = stop.value if hasattr(stop, "value") else str(stop)
-        answer = ""
-        if self._client.messages:
-            answer = self._client.messages[-1].strip()
+        answer = extract_answer_from_messages(self._client.messages)
         return PromptOutcome(
             stop_reason=stop_s,
             answer=answer,
