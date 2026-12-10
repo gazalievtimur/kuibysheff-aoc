@@ -15,6 +15,7 @@ from aoc_http import (  # noqa: E402
     SubmitVerdict,
     classify_submit_html,
 )
+from acp_bridge import extract_answer_from_messages  # noqa: E402
 from runtime import (  # noqa: E402
     prepare_runtime,
     resolve_home_abs,
@@ -51,6 +52,21 @@ def test_classify() -> None:
             assert got.hint == "too high"
         if expected == SubmitVerdict.TOO_RECENT:
             assert got.wait_seconds == 60
+
+
+def test_extract_answer_ignores_usage_footer() -> None:
+    json_turn = (
+        '{"done": true, "thought": "Top three IDs.", '
+        '"tool_calls": [], "result": "208811148"}'
+    )
+    messages = [
+        '{"done": false, "thought": "run", "tool_calls": [{}], "result": null}',
+        json_turn,
+        "Usage: 33359 tokens; cost: unavailable",
+    ]
+    assert extract_answer_from_messages(messages) == "208811148"
+    assert extract_answer_from_messages(["Usage: 1 tokens; cost: unavailable"]) == ""
+    assert extract_answer_from_messages(["42"]) == "42"
 
 
 def test_prepare_runtime_writes_bank() -> None:
@@ -103,6 +119,7 @@ def test_prepare_runtime_writes_bank() -> None:
 
 def main() -> int:
     test_classify()
+    test_extract_answer_ignores_usage_footer()
     test_prepare_runtime_writes_bank()
     print("OK: offline smoke checks passed")
     return 0

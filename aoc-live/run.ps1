@@ -21,8 +21,9 @@
 .PARAMETER Agent
   Agent id (default: aoc-live).
 
-.PARAMETER Home
+.PARAMETER HomeRel
   Relative home under .kuibysheff/ (default: homes/<run-id>).
+  Named HomeRel because PowerShell's automatic $HOME is read-only.
 
 .PARAMETER ImportFrom
   Template directory imported into the protected profile.
@@ -49,7 +50,7 @@ param(
     [int]$MaxAttempts = 5,
     [string]$ProjectRoot = "",
     [string]$Agent = "",
-    [string]$Home = "",
+    [string]$HomeRel = "",
     [string]$ImportFrom = "",
     [string]$Config = "",
     [string]$SettingsDir = "",
@@ -92,8 +93,11 @@ if (-not $ImportFrom -and -not $SettingsDir) {
     $ImportFrom = Join-Path $RepoRoot "profiles\aoc-live"
 }
 if (-not $Config) {
+    $localConfig = Join-Path $RepoRoot "agent-config.local.yaml"
     $candidate = Join-Path $ImportFrom "agent-config.example.yaml"
-    if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+    if (Test-Path -LiteralPath $localConfig -PathType Leaf) {
+        $Config = $localConfig
+    } elseif (Test-Path -LiteralPath $candidate -PathType Leaf) {
         $Config = $candidate
     }
 }
@@ -121,7 +125,7 @@ $pyArgs = @(
 if ($RepoRoot) { $pyArgs += @("--repo-root", "$RepoRoot") }
 if ($ProjectRoot) { $pyArgs += @("--project-root", $ProjectRoot) }
 if ($Agent) { $pyArgs += @("--agent", $Agent) }
-if ($Home) { $pyArgs += @("--home", $Home) }
+if ($HomeRel) { $pyArgs += @("--home", $HomeRel) }
 if ($ImportFrom) { $pyArgs += @("--import-from", $ImportFrom) }
 elseif ($SettingsDir) { $pyArgs += @("--settings-dir", $SettingsDir) }
 if ($Config) { $pyArgs += @("--config", $Config) }
